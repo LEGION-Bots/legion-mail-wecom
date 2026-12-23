@@ -1,0 +1,58 @@
+# legion-mail-wecom 的**发布** CD —— 只在 Gitea Release `published` 的那一刻触发。
+#
+# 这里是整条线上**唯一**会让东西上 PyPI 的地方。触发面只有 `release: published`
+# 一个 —— 没有 `workflow_dispatch`、没有 `push`：手滑点不到，只能真的去建一个 Release。
+#
+# 前置：tag 上跑的 `release.yaml`（test + build + dry-run）得是绿的。
+# 版本闸（硬）：Release 的 tag（去掉 `v`）必须等于 pyproject.toml 的 version，不等就红在 build 之前。
+# 凭据：组织级 secret `PIPY_TOKEN`（tachikoma-big-family 下共用）。
+
+name: publish
+
+on:
+  release:
+    types: [published]
+
+jobs:
+  publish:
+    name: build & publish to PyPI
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: 取代码
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ gitea.ref }}
+
+      - name: 装 uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: 版本闸（tag == pyproject.version，硬）
+        env:
+          REF_NAME: ${{ gitea.ref_name }}
+        run: |
+          set -euo pipefail
+          ver=$(python3 -c "import tomllib;print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
+          echo "pyproject.version = $ver · ref_name = $REF_NAME"
+          if [ "v$ver" != "$REF_NAME" ]; then
+            echo "⛔ 拒绝发布：Release 的 tag（$REF_NAME）与 pyproject.version（$ver）不一致"
+            exit 1
+          fi
+          echo "✅ 版本闸过：$REF_NAME ↔ pyproject $ver"
+          echo "VERSION=$ver" >> "$GITHUB_ENV"
+
+      - name: 构建（sdist + wheel）
+        run: uv build
+
+      - name: 列出构建产物
+        run: ls -l dist/
+
+      - name: 发布到 PyPI
+        env:
+          UV_PUBLISH_TOKEN: ${{ secrets.PIPY_TOKEN }}
+        run: uv publish
+
+      - name: 结论
+        run: echo "✅ 已发布 legion-mail-wecom ${{ env.VERSION }} 到 PyPI"

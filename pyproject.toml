@@ -1,0 +1,56 @@
+[project]
+name = "legion-mail-wecom"
+version = "0.1.0"
+description = "WeCom (企业微信) aibot over its WebSocket long connection as a mail channel for legion — an MCP server"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [
+    { name = "kaluluosi", email = "kaluluosi@gmail.com" },
+]
+keywords = ["mcp", "model-context-protocol", "wecom", "wechat-work", "mail", "legion"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Communications :: Chat",
+    "Topic :: Internet",
+]
+requires-python = ">=3.11"
+dependencies = [
+    "cryptography>=43.0.0",
+    "httpx>=0.29.0",
+    "mcp>=2.4.0",
+    "websockets>=14.0",
+]
+
+[project.urls]
+Homepage = "https://www.digitego.cn"
+Repository = "https://github.com/LEGION-Bots/legion-mail-wecom"
+Issues = "https://github.com/LEGION-Bots/legion-mail-wecom/issues"
+
+[project.scripts]
+legion-mail-wecom = "legion_mail_wecom.__main__:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+
+[build-system]
+requires = ["uv_build>=0.12.3,<0.13.0"]
+build-backend = "uv_build"
+
+[tool.ruff]
+line-length = 110
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "UP"]

@@ -1,0 +1,86 @@
+# legion-mail-wecom 的**预演** workflow —— test + build + dry-run，**不发布**。
+#
+# | 触发 | 干活 |
+# |---|---|
+# | `push` tag `v*` | 这条 tag 的预演：test → build → `uv publish --dry-run` |
+# | `workflow_dispatch` | 同一套，在任意 ref 上手工跑（版本闸跳过，见下） |
+#
+# **真发布不在这个文件里** —— 那是 `publish.yaml`，只在 Gitea Release
+# `published` 的那一刻跑。所以「打完 tag 就自动上 PyPI」这条路是断的：
+# 顺序是 ①推 tag（这里跑 dry-run 绿）→ ②在 Gitea 建 Release 发布 → ③publish.yaml 真发。
+#
+# 版本号的单一真源 = `pyproject.toml`（本地 `uv version X.Y.Z` 改，然后 commit + tag）。
+# 这里有一道**版本闸**：tag（去掉 `v`）必须等于 pyproject 的 version，不等就红在 build 之前。
+
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dry-run:
+    name: test + build + dry-run
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: 取代码
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ gitea.ref }}
+
+      - name: 装 uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: 装依赖（按 uv.lock）
+        run: uv sync --frozen --dev
+
+      - name: lint（ruff check + format --check）
+        run: |
+          uvx ruff@0.17.8 check .
+          uvx ruff@0.17.8 format --check .
+
+      - name: 测试（pytest）
+        run: uv run pytest -q
+
+      - name: 版本闸（tag == pyproject.version）
+        env:
+          REF_NAME: ${{ gitea.ref_name }}
+        run: |
+          set -euo pipefail
+          ver=$(python3 -c "import tomllib;print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
+          echo "pyproject.version = $ver · ref_name = $REF_NAME"
+          if [ "${REF_NAME#v}" = "$REF_NAME" ]; then
+            # 只有 workflow_dispatch（在分支上手工预演）会走到这里；publish.yaml 那边是硬闸。
+            echo "⚠️ ref 不是 v* tag —— 手工预演，跳过版本闸"
+            echo "VERSION=$ver" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          if [ "v$ver" != "$REF_NAME" ]; then
+            echo "⛔ tag 与 pyproject.version 不一致：tag=$REF_NAME · pyproject=$ver"
+            echo "   先本地 uv version $REF_NAME（去掉 v），commit 再重新打 tag"
+            exit 1
+          fi
+          echo "✅ 版本闸过：$REF_NAME ↔ pyproject $ver"
+          echo "VERSION=$ver" >> "$GITHUB_ENV"
+
+      - name: 构建（sdist + wheel）
+        run: uv build
+
+      - name: 列出构建产物
+        run: ls -l dist/
+
+      # 只校验「构建 + 上传请求」这一段通不通，**不真的发**。
+      # dry-run 不打 token、不碰 PyPI 账号；它仍会向 upload 端点打一次「核对」的请求。
+      - name: dry-run（不上传）
+        run: uv publish --dry-run
+
+      - name: 结论
+        run: echo "✅ 预演通过 legion-mail-wecom ${{ env.VERSION }} —— 未发布（真发布 = Gitea Release published → publish.yaml）"

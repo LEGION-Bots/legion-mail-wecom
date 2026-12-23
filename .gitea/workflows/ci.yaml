@@ -1,0 +1,43 @@
+# legion-mail-wecom 的闸门
+#
+# 两件事：lint（ruff）+ 单测（pytest）。
+#
+# 这是独立仓，不依赖 legion 的 Rust 工具链 —— 只要 uv（由 astral-sh/setup-uv 提供）。
+# 发布（PyPI）不在这里做。
+
+name: ci
+
+on:
+  push:
+    branches: [main]   # 只跟 main；tag 由 release.yaml 管，别推个 tag 就再跑一遍
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: pytest + ruff
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: 取代码
+        uses: actions/checkout@v4
+
+      - name: 装 uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: 装依赖（按 uv.lock）
+        run: uv sync --frozen --dev
+
+      - name: lint（ruff check + format --check）
+        # 版本钉死 —— 跟本机跑过的那个一致，避免 ruff 升级后规则漂移
+        run: |
+          uvx ruff@0.17.8 check .
+          uvx ruff@0.17.8 format --check .
+
+      - name: 测试（pytest）
+        run: uv run pytest -q
