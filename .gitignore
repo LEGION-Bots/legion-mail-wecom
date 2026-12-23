@@ -18,3 +18,4 @@ tmp_*.py
 tmp_*.json
 tmp_*.png
 tmp_*.zip
+tmp_*.txt

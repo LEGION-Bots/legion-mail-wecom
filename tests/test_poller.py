@@ -84,14 +84,26 @@ def test_image_attachment_downloads_and_base64s():
     assert att["external_ref"] == "https://example.invalid/img"
 
 
-def test_file_attachment_keeps_filename_and_mime():
+def test_file_attachment_takes_filename_from_content_disposition():
+    # 真机的 file 帧里没有文件名 —— 真名来自下载响应的 Content-Disposition
     fake = FakeWeCom()
     fake.resources["https://example.invalid/file"] = b"--myboundary\nhello"
+    fake.resource_filenames["https://example.invalid/file"] = "searchRes.txt"
     item = build_item(_body(msgid="m4", msgtype="file", text=""), fake)
     assert item is not None
     att = item["attachments"][0]
     assert att["filename"] == "searchRes.txt"
     assert att["mime"] == "text/plain"
+
+
+def test_file_attachment_without_header_filename_is_null():
+    fake = FakeWeCom()
+    fake.resources["https://example.invalid/file"] = b"--myboundary\nhello"
+    item = build_item(_body(msgid="m4b", msgtype="file", text=""), fake)
+    assert item is not None
+    att = item["attachments"][0]
+    assert att["filename"] is None
+    assert att["mime"] is None
 
 
 def test_download_failure_is_unavailable_not_batch_failure():

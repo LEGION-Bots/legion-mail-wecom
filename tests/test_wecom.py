@@ -269,11 +269,32 @@ def test_download_attachment_gets_and_decrypts():
 
     def handler(request: httpx.Request) -> httpx.Response:
         assert str(request.url) == "https://example.invalid/x"
+        return httpx.Response(
+            200,
+            content=enc,
+            headers={
+                "content-disposition": "attachment; filename=\"searchRes.txt\"; filename*=UTF-8''searchRes.txt"
+            },
+        )
+
+    http = httpx.Client(transport=httpx.MockTransport(handler))
+    client = WeComClient("b", "s", http=http)
+    assert client.download_attachment("https://example.invalid/x", aeskey) == (
+        b"hello wecom",
+        "searchRes.txt",
+    )
+
+
+def test_download_attachment_without_disposition_has_no_name():
+    key = os.urandom(32)
+    enc, aeskey = encrypt_attachment(b"hello wecom", key)
+
+    def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, content=enc)
 
     http = httpx.Client(transport=httpx.MockTransport(handler))
     client = WeComClient("b", "s", http=http)
-    assert client.download_attachment("https://example.invalid/x", aeskey) == b"hello wecom"
+    assert client.download_attachment("https://example.invalid/x", aeskey) == (b"hello wecom", None)
 
 
 def test_download_attachment_http_error_is_fatal():
@@ -286,3 +307,12 @@ def test_download_attachment_http_error_is_fatal():
         client.download_attachment("https://example.invalid/x", "a2V5")
     assert ei.value.kind == "fatal"
     assert "404" in ei.value.detail
+
+
+def test_filename_from_content_disposition_prefers_utf8_star():
+    from legion_mail_wecom.wecom import filename_from_content_disposition as f
+
+    cd = "attachment; filename=\"fallback.txt\"; filename*=UTF-8''%E6%8A%A5%E5%91%8A.txt"
+    assert f(cd) == "报告.txt"
+    assert f('attachment; filename="searchRes.txt"') == "searchRes.txt"
+    assert f("") is None

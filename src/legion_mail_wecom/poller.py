@@ -168,10 +168,14 @@ def _collect_attachments(
             continue
 
         try:
-            raw = client.download_attachment(url, aeskey)
+            raw, header_name = client.download_attachment(url, aeskey)
         except Exception as e:  # noqa: BLE001 - 一条附件失败不整批失败（WeComError 也一样）
             out.append(_unavailable(url, f"拿不到资源：{e}", filename=filename, mime=mime))
             continue
+
+        # 企业微信的帧里**不带文件名**（file 帧只有 url + aeskey）—— 真名在响应头里
+        filename = filename or header_name
+        mime = mimetypes.guess_type(filename)[0] if filename else None
 
         b64 = base64.b64encode(raw).decode("ascii")
         if len(b64) > budget:

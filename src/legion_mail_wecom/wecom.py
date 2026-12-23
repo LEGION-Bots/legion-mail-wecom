@@ -39,11 +39,13 @@ import base64
 import hashlib
 import json
 import os
+import re
 import threading
 import time
 import uuid
 from collections.abc import Callable
 from typing import Any
+from urllib.parse import unquote
 
 import httpx
 
@@ -548,8 +550,12 @@ class WeComClient:
 
     # ───────────────────────── 读（下载附件） ─────────────────────────
 
-    def download_attachment(self, url: str, aeskey: str) -> bytes:
-        """入站图片 / 文件的 `url`（5 分钟有效）+ `aeskey` → 解密后的字节。"""
+    def download_attachment(self, url: str, aeskey: str) -> tuple[bytes, str | None]:
+        """入站图片 / 文件的 `url`（5 分钟有效）+ `aeskey` → (解密后的字节, 响应头里的文件名)。
+
+        企业微信的 `aibot_msg_callback` 帧里**不带文件名**（`file` 帧只有 `url` + `aeskey`）——
+        真名在下载响应的 `Content-Disposition` 里（官方 SDK 也这么取）。
+        """
         try:
             resp = self._http.get(url, timeout=120.0)
         except httpx.HTTPError as e:
@@ -561,4 +567,18 @@ class WeComClient:
         if not aeskey:
             # 没给密钥就没法解 —— 把原文当正文只能是错的，明确报出来
             raise WeComError("入站附件没带 aeskey —— 解不了密", kind="fatal")
-        return decrypt_attachment(resp.content, aeskey)
+        name = filename_from_content_disposition(resp.headers.get("content-disposition", ""))
+        return decrypt_attachment(resp.content, aeskey), name
+
+
+def filename_from_content_disposition(value: str) -> str | None:
+    """`Content-Disposition` → 文件名（优先 `filename*=UTF-8''…`，其次 `filename=`）。"""
+    if not value:
+        return None
+    m = re.search(r"filename\*\s*=\s*UTF-8''([^;\s]+)", value, re.IGNORECASE)
+    if m:
+        return unquote(m.group(1))
+    m = re.search(r'filename\s*=\s*"?([^";\s]+)"?', value, re.IGNORECASE)
+    if m:
+        return unquote(m.group(1))
+    return None

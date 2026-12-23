@@ -15,6 +15,8 @@ class FakeWeCom:
         self.uploads: list[dict[str, Any]] = []
         self.responded: list[dict[str, Any]] = []
         self.resources: dict[str, bytes] = {}
+        #: 跟 `resources` 配套的「下载响应头里的文件名」（企业微信的帧里没有这个字段）
+        self.resource_filenames: dict[str, str] = {}
         self.fail_send: WeComError | None = None
         self.fail_upload: WeComError | None = None
         self.fail_respond: WeComError | None = None
@@ -48,12 +50,12 @@ class FakeWeCom:
 
     # ───── 读 ─────
 
-    def download_attachment(self, url: str, aeskey: str) -> bytes:
+    def download_attachment(self, url: str, aeskey: str) -> tuple[bytes, str | None]:
         if self.fail_download is not None:
             raise self.fail_download
         if url not in self.resources:
             raise WeComError(f"资源 {url} 不存在", kind="retryable")
-        return self.resources[url]
+        return self.resources[url], self.resource_filenames.get(url)
 
 
 def make_frame(
@@ -85,7 +87,8 @@ def make_frame(
     if msgtype == "image":
         body["image"] = {"url": "https://example.invalid/img", "aeskey": "a2V5"}
     if msgtype == "file":
-        body["file"] = {"url": "https://example.invalid/file", "aeskey": "a2V5", "filename": "searchRes.txt"}
+        # 真机的 file 帧只有 url + aeskey —— 文件名不在帧里
+        body["file"] = {"url": "https://example.invalid/file", "aeskey": "a2V5"}
     if extra:
         body.update(extra)
     return {"cmd": "aibot_msg_callback", "headers": {"req_id": req_id}, "body": body}
